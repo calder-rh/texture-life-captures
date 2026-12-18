@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Captures</title>
+<style>
+  :root { --gap: 8px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body { padding: var(--gap); min-height: 100vh; }
+
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--gap);               /* same row & column gap */
+  }
+  @media (min-width: 760px)  { :root { --gap: 12px; } #grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 1200px) { #grid { grid-template-columns: repeat(4, 1fr); } }
+
+  #grid button {
+    display: block; width: 100%; border: 0; padding: 0;
+    background: #111; cursor: zoom-in;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+  }
+  #grid img {
+    display: block; width: 100%; height: 100%;
+    object-fit: cover;
+    opacity: 0; transition: opacity .3s;
+  }
+  #grid img.loaded { opacity: 1; }
+
+  /* Fullscreen viewer */
+  #viewer {
+    position: fixed; inset: 0; z-index: 10;
+    background: rgba(0,0,0,.96);
+    display: none; align-items: center; justify-content: center;
+    touch-action: pan-y pinch-zoom;
+    user-select: none; -webkit-user-select: none;
+  }
+  #viewer.open { display: flex; }
+  #viewer img {
+    max-width: 100vw; max-height: 100vh; max-height: 100dvh;
+    object-fit: contain;
+    transition: transform .2s ease;
+  }
+  .ctrl {
+    position: absolute; z-index: 1;
+    width: 48px; height: 48px; border: 0; border-radius: 50%;
+    background: rgba(0,0,0,.5); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; text-decoration: none;
+  }
+  .ctrl:hover { background: rgba(255,255,255,.2); }
+  .ctrl svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #close    { top: max(12px, env(safe-area-inset-top)); right: 12px; }
+  #download { bottom: max(12px, env(safe-area-inset-bottom)); right: 12px; }
+  #prev     { left: 12px;  top: 50%; transform: translateY(-50%); }
+  #next     { right: 12px; top: 50%; transform: translateY(-50%); }
+  @media (hover: none) { #prev, #next { display: none; } } /* swipe on touch devices */
+</style>
+</head>
+<body>
+<main id="grid"></main>
+
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Image viewer">
+  <img id="full" alt="">
+  <button class="ctrl" id="close" aria-label="Close">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <button class="ctrl" id="prev" aria-label="Previous">
+    <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <button class="ctrl" id="next" aria-label="Next">
+    <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+  <a class="ctrl" id="download" aria-label="Download" download>
+    <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+  </a>
+</div>
+
+<script>
+(() => {
+  const FOLDER = 'captures';
+  // GitHub API allows 60 unauthenticated requests/hour per visitor, so poll gently there.
+  const POLL_MS = location.hostname.endsWith('.github.io') ? 90 * 1000 : 3 * 1000;
+  const IMG_RE = /\.(png|jpe?g|gif|webp|avif)$/i;
+
+  const grid = document.getElementById('grid');
+  const viewer = document.getElementById('viewer');
+  const full = document.getElementById('full');
+  const dl = document.getElementById('download');
+
+  let files = [];     // sorted newest first
+  let current = -1;   // index into files while viewer is open
+
+  // "capture.12.png" -> 12 ; sort by the last number in the name, highest first
+  const num = name => { const m = name.match(/(\d+)(?=\D*$)/); return m ? parseInt(m[1], 10) : -1; };
+  const sortFiles = list => list.sort((a, b) => num(b) - num(a) || b.localeCompare(a));
+
+  // --- Listing the folder -------------------------------------------------
+  // On GitHub Pages (user.github.io/repo/) ask the GitHub API what is in the folder.
+  async function listFromGitHub() {
+    const host = location.hostname;
+    if (!host.endsWith('.github.io')) return null;
+    const owner = host.replace('.github.io', '');
+    const parts = location.pathname.split('/').filter(Boolean);
+    // Project site: /repo/...  User site (owner.github.io repo): no prefix
+    const repo = parts.length && !parts[0].includes('.') ? parts[0] : host;
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${FOLDER}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('GitHub API ' + res.status);
+    const data = await res.json();
+    return data.filter(f => f.type === 'file' && IMG_RE.test(f.name)).map(f => f.name);
+  }
+
+  // Locally (e.g. `python3 -m http.server`) read the server's directory listing.
+  async function listFromDirIndex() {
+    const res = await fetch(`${FOLDER}/?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('Listing ' + res.status);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const names = [...doc.querySelectorAll('a[href]')]
+      .map(a => decodeURIComponent(a.getAttribute('href').split('?')[0].split('/').pop()))
+      .filter(n => IMG_RE.test(n));
+    return [...new Set(names)];
+  }
+
+  async function refresh() {
+    let list;
+    try { list = (await listFromGitHub()) ?? (await listFromDirIndex()); }
+    catch (e) { console.warn(e); return; }
+    list = sortFiles(list);
+    if (list.join('|') === files.join('|')) return;
+
+    const viewing = current >= 0 ? files[current] : null;
+    files = list;
+    render();
+    if (viewing) current = Math.max(0, files.indexOf(viewing));
+  }
+
+  // --- Grid ---------------------------------------------------------------
+  const src = name => `${FOLDER}/${encodeURIComponent(name)}`;
+
+  function render() {
+    const existing = new Map([...grid.children].map(el => [el.dataset.name, el]));
+    files.forEach((name, i) => {
+      let btn = existing.get(name);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.dataset.name = name;
+        btn.setAttribute('aria-label', 'Open image');
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.alt = '';
+        img.onload = () => img.classList.add('loaded');
+        // A freshly pushed image can take a minute to appear on Pages: retry.
+        let tries = 0;
+        img.onerror = () => { if (tries++ < 10) setTimeout(() => { img.src = src(name) + '?r=' + tries; }, 15000); };
+        img.src = src(name);
+        btn.appendChild(img);
+        btn.addEventListener('click', () => open(files.indexOf(name)));
+      }
+      existing.delete(name);
+      if (grid.children[i] !== btn) grid.insertBefore(btn, grid.children[i] || null);
+    });
+    existing.forEach(el => el.remove()); // files that were deleted
+  }
+
+  // --- Viewer -------------------------------------------------------------
+  function show(i) {
+    if (!files.length) return close();
+    current = (i + files.length) % files.length;
+    const name = files[current];
+    full.src = src(name);
+    dl.href = src(name);
+    dl.setAttribute('download', name);
+  }
+  function open(i) {
+    show(i);
+    viewer.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function close() {
+    viewer.classList.remove('open');
+    document.body.style.overflow = '';
+    current = -1;
+  }
+  const next = () => show(current + 1); // older
+  const prev = () => show(current - 1); // newer
+
+  document.getElementById('close').addEventListener('click', close);
+  document.getElementById('next').addEventListener('click', next);
+  document.getElementById('prev').addEventListener('click', prev);
+  viewer.addEventListener('click', e => { if (e.target === viewer) close(); });
+
+  document.addEventListener('keydown', e => {
+    if (current < 0) return;
+    if (e.key === 'ArrowRight') next();
+    else if (e.key === 'ArrowLeft') prev();
+    else if (e.key === 'Escape') close();
+  });
+
+  // Swipe
+  let sx = 0, sy = 0, tracking = false;
+  viewer.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    tracking = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  viewer.addEventListener('touchmove', e => {
+    if (!tracking) return;
+    const dx = e.touches[0].clientX - sx;
+    full.style.transition = 'none';
+    full.style.transform = `translateX(${dx}px)`;
+  }, { passive: true });
+  viewer.addEventListener('touchend', e => {
+    full.style.transition = '';
+    full.style.transform = '';
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) (dx < 0 ? next : prev)();
+  });
+
+  // --- Go -----------------------------------------------------------------
+  refresh();
+  setInterval(refresh, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>
