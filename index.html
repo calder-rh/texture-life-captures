@@ -13,7 +13,20 @@
   :root { --gap: 8px; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #000; }
-  body { padding: var(--gap); min-height: 100vh; }
+  /* Layout: scrolling image area on top, optional banner pinned below it */
+  body {
+    height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  #scroll {
+    flex: 1; min-height: 0;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: var(--gap);
+  }
+  #banner { flex: none; display: none; background: #fff; }
+  #banner.show { display: block; }
+  #banner img { display: block; width: 100%; height: auto; }
 
   #grid {
     display: grid;
@@ -75,7 +88,8 @@
 </style>
 </head>
 <body>
-<main id="grid"></main>
+<div id="scroll"><main id="grid"></main></div>
+<div id="banner"><img src="banner.svg" alt=""></div>
 
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Image viewer">
   <img id="full" alt="">
@@ -151,6 +165,9 @@
 
   // --- Grid ---------------------------------------------------------------
   const src = name => `${FOLDER}/${encodeURIComponent(name)}`;
+  // Small preview made by make-thumbs.sh: captures/thumbs/<name>.jpg
+  const thumb = name => `${FOLDER}/thumbs/${encodeURIComponent(name.replace(/\.[^.]+$/, ''))}.jpg`;
+  const EAGER = 12; // the top rows load first, at high priority; the rest load as you scroll
 
   function render() {
     const existing = new Map([...grid.children].map(el => [el.dataset.name, el]));
@@ -161,14 +178,21 @@
         btn.dataset.name = name;
         btn.setAttribute('aria-label', 'Open image');
         const img = document.createElement('img');
-        img.loading = 'lazy';
+        const top = i < EAGER;
+        img.loading = top ? 'eager' : 'lazy';
+        img.fetchPriority = top ? 'high' : 'low';
         img.decoding = 'async';
         img.alt = '';
         img.onload = () => img.classList.add('loaded');
         // A freshly pushed image can take a minute to appear on Pages: retry.
+        // If its preview never shows up, fall back to the full image.
         let tries = 0;
-        img.onerror = () => { if (tries++ < 10) setTimeout(() => { img.src = src(name) + '?r=' + tries; }, 15000); };
-        img.src = src(name);
+        img.onerror = () => {
+          if (tries++ >= 10) return;
+          const url = tries > 4 ? src(name) : thumb(name);
+          setTimeout(() => { img.src = url + '?r=' + tries; }, 15000);
+        };
+        img.src = thumb(name);
         btn.appendChild(img);
         btn.addEventListener('click', () => open(files.indexOf(name)));
       }
@@ -183,7 +207,13 @@
     if (!files.length) return close();
     current = (i + files.length) % files.length;
     const name = files[current];
-    full.src = src(name);
+    // Show the preview right away, then swap in the full image once it has loaded.
+    const tile = grid.querySelector(`[data-name="${CSS.escape(name)}"] img`);
+    if (tile && tile.complete && tile.naturalWidth) full.src = tile.currentSrc;
+    else full.removeAttribute('src');
+    const hi = new Image();
+    hi.onload = () => { if (files[current] === name) full.src = hi.src; };
+    hi.src = src(name);
     dl.href = src(name);
     dl.setAttribute('download', name);
   }
@@ -210,6 +240,17 @@
     if (e.key === 'ArrowRight') next();
     else if (e.key === 'ArrowLeft') prev();
     else if (e.key === 'Escape') close();
+  });
+
+  // Option-B (Alt-B) shows/hides the banner; remembered across reloads.
+  const banner = document.getElementById('banner');
+  banner.classList.toggle('show', localStorage.getItem('banner') === '1');
+  document.addEventListener('keydown', e => {
+    if (e.altKey && e.code === 'KeyB') {   // e.code, since Option-B types "∫" on a Mac
+      e.preventDefault();
+      const on = banner.classList.toggle('show');
+      localStorage.setItem('banner', on ? '1' : '0');
+    }
   });
 
   // Swipe
