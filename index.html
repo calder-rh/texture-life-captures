@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Captures</title>
 <style>
+  @font-face {
+    font-family: 'Konsole';
+    src: url('Konsolev1.1-Regular.woff') format('woff');
+    font-display: block;
+  }
   :root { --gap: 8px; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #000; }
@@ -55,7 +60,15 @@
   .ctrl:hover { background: rgba(255,255,255,.2); }
   .ctrl svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #close    { top: max(12px, env(safe-area-inset-top)); right: 12px; }
-  #download { bottom: max(12px, env(safe-area-inset-bottom)); right: 12px; }
+  #download {
+    width: auto; height: auto; border-radius: 0;
+    left: 50%; right: auto; transform: translateX(-50%);
+    bottom: max(16px, env(safe-area-inset-bottom));
+    padding: 10px 20px;
+    background: #fff; color: #000;
+    font-family: 'Konsole', monospace; font-size: 18px; line-height: 1;
+  }
+  #download:hover { background: #ddd; }
   #prev     { left: 12px;  top: 50%; transform: translateY(-50%); }
   #next     { right: 12px; top: 50%; transform: translateY(-50%); }
   @media (hover: none) { #prev, #next { display: none; } } /* swipe on touch devices */
@@ -75,9 +88,7 @@
   <button class="ctrl" id="next" aria-label="Next">
     <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
   </button>
-  <a class="ctrl" id="download" aria-label="Download" download>
-    <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-  </a>
+  <a class="ctrl" id="download" download>Download</a>
 </div>
 
 <script>
