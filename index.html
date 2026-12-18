@@ -184,13 +184,13 @@
         img.decoding = 'async';
         img.alt = '';
         img.onload = () => img.classList.add('loaded');
-        // A freshly pushed image can take a minute to appear on Pages: retry.
-        // If its preview never shows up, fall back to the full image.
+        // If the preview is missing, use the full image straight away.
+        // If neither is there yet (Pages can lag a minute behind a push), retry.
         let tries = 0;
         img.onerror = () => {
-          if (tries++ >= 10) return;
-          const url = tries > 4 ? src(name) : thumb(name);
-          setTimeout(() => { img.src = url + '?r=' + tries; }, 15000);
+          tries++;
+          if (tries % 2) { img.src = src(name) + (tries > 1 ? '?r=' + tries : ''); return; }
+          if (tries < 20) setTimeout(() => { img.src = thumb(name) + '?r=' + tries; }, 10000);
         };
         img.src = thumb(name);
         btn.appendChild(img);
