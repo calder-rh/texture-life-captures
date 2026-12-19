@@ -24,6 +24,24 @@
     overflow-y: auto; -webkit-overflow-scrolling: touch;
     padding: var(--gap);
   }
+  /* Title (only when the banner is hidden) */
+  #title {
+    color: #fff; text-align: center;
+    font-family: 'Konsole', monospace; font-weight: normal;
+    /* "Texture Life" is ~6.2em wide: 14vw ≈ 86% of a phone screen,
+       capped at 5.5rem (~540px ≈ 1.5 image widths on a desktop monitor) */
+    font-size: min(14vw, 5.5rem);
+    padding: .25em 0 .35em;
+  }
+  #title h1 { font-size: 1em; font-weight: normal; line-height: 1; }
+  #title p  { font-size: .35em; line-height: 1.2; margin-top: .5em; }
+  #title a  {
+    color: #fff;
+    text-decoration: underline; text-decoration-color: #fff;
+    text-decoration-thickness: .06em; text-underline-offset: .18em;
+  }
+  body.banner-on #title { display: none; }
+
   #banner { flex: none; display: none; background: #fff; }
   #banner.show { display: block; }
   #banner img { display: block; width: 100%; height: auto; }
@@ -88,7 +106,13 @@
 </style>
 </head>
 <body>
-<div id="scroll"><main id="grid"></main></div>
+<div id="scroll">
+  <header id="title">
+    <h1>Texture Life</h1>
+    <p>by <a href="https://calder-ruhl-hansen.com">Calder Ruhl Hansen</a></p>
+  </header>
+  <main id="grid"></main>
+</div>
 <div id="banner"><img src="banner.svg" alt=""></div>
 
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Image viewer">
@@ -244,12 +268,16 @@
 
   // Option-B (Alt-B) shows/hides the banner; remembered across reloads.
   const banner = document.getElementById('banner');
-  banner.classList.toggle('show', localStorage.getItem('banner') === '1');
+  const setBanner = on => {
+    banner.classList.toggle('show', on);
+    document.body.classList.toggle('banner-on', on);
+    localStorage.setItem('banner', on ? '1' : '0');
+  };
+  setBanner(localStorage.getItem('banner') === '1');
   document.addEventListener('keydown', e => {
     if (e.altKey && e.code === 'KeyB') {   // e.code, since Option-B types "∫" on a Mac
       e.preventDefault();
-      const on = banner.classList.toggle('show');
-      localStorage.setItem('banner', on ? '1' : '0');
+      setBanner(!banner.classList.contains('show'));
     }
   });
 
